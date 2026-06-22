@@ -1,0 +1,61 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pyre/
+.tox/
+.nox/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Packaging/build outputs
+*.egg-info/
+build/
+dist/
+wheelhouse/
+
+# Virtual environments
+.venv/
+venv/
+env/
+.env/
+
+# Local configuration, unpublished research notes, and secrets
+.env*
+!.env.example
+*.local.json
+configs/
+docs/
+examples/
+scripts/
+
+# Runtime state, logs, and process files
+results/
+logs/
+state/
+*.log
+*.pid
+*.sock
+*.sqlite
+*.sqlite3
+
+# Temporary task workspaces and local model artifacts
+work/
+workspaces/
+tmp/
+models/
+model-cache/
+*.safetensors
+*.gguf
+*.mlx
+
+# OS/editor files
+.DS_Store
+.idea/
+.vscode/
