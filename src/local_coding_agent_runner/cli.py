@@ -110,7 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
     claude.set_defaults(func=cmd_claude)
 
     codex = sub.add_parser("codex", help="launch Codex CLI against a local backend", add_help=False)
-    codex.add_argument("--backend", choices=["litellm", "lmstudio"], default=os.environ.get("LLM_CODEX_BACKEND", "lmstudio"))
+    codex.add_argument("--backend", choices=["litellm", "lmstudio"], default=os.environ.get("LLM_CODEX_BACKEND", "litellm"))
     codex.add_argument("--profile", default=None, help="Codex CLI profile name; defaults to the backend name")
     codex.add_argument("args", nargs=argparse.REMAINDER)
     codex.set_defaults(func=cmd_codex)
@@ -344,10 +344,13 @@ def _cmd_codex_litellm(args: argparse.Namespace) -> int:
     if status.healthy:
         print(f"-> LiteLLM endpoint ready: {backend.base_url}")
     else:
+        if not os.environ.get("LITELLM_BASE_URL") and not command_exists("litellm"):
+            raise RuntimeError(_litellm_not_ready_message(backend, "the litellm CLI is not installed"))
         print(f"-> waiting for LiteLLM endpoint at {backend.base_url}")
-    started = backend.start()
+    ready_timeout = float(os.environ.get("LITELLM_READY_TIMEOUT", "5"))
+    started = backend.start(timeout_s=ready_timeout)
     if not started.ok:
-        raise RuntimeError(f"failed to prepare LiteLLM: {started.message}")
+        raise RuntimeError(_litellm_not_ready_message(backend, started.message))
     profile = args.profile or "litellm"
     print(f"-> launching codex with profile '{profile}' (endpoint={backend.base_url})")
     env = os.environ.copy()
@@ -355,6 +358,19 @@ def _cmd_codex_litellm(args: argparse.Namespace) -> int:
     env["OPENAI_API_KEY"] = api_key
     env["LITELLM_API_KEY"] = api_key
     return subprocess.call(["codex", "-p", profile] + list(args.args), env=env)
+
+
+def _litellm_not_ready_message(backend: LiteLLMBackend, reason: str) -> str:
+    rapid = RapidMLXBackend()
+    return (
+        f"LiteLLM endpoint is not ready at {backend.base_url}: {reason}. "
+        "LiteLLM is an external proxy in this runner; it is not started by "
+        "`local-agent codex`. Install it with `uv tool install 'litellm[proxy]'`, "
+        f"start Rapid-MLX with `local-agent up {rapid.default_model}`, then start "
+        "a LiteLLM proxy such as "
+        f"`litellm --model openai/{backend.default_model} --api_base {rapid.api_base_url} --api_key not-needed`. "
+        "Use `local-agent codex --backend lmstudio` only when you intentionally want the managed LM Studio fallback."
+    )
 
 
 def cmd_models(args: argparse.Namespace) -> int:
@@ -480,9 +496,9 @@ Usage:
   local-agent claude [args...]   launch Claude Code against the local server,
                                  starting it first if needed
   local-agent codex [--backend litellm|lmstudio] [args...]
-                                 launch Codex CLI through an explicit backend.
-                                 LiteLLM is an external proxy; LM Studio can be
-                                 started and loaded automatically.
+                                 launch Codex CLI through a local backend.
+                                 Default: LiteLLM external proxy. LM Studio is
+                                 an explicit managed fallback.
   local-agent models             list available model aliases
   local-agent help               this message
 
@@ -504,8 +520,9 @@ Environment overrides:
   LLM_PORT              rapid-mlx listening port (default: {rapid.port})
   LLM_DEFAULT_MODEL     rapid-mlx default model alias (default: {rapid.default_model})
   RAPID_MLX_LOG         rapid-mlx log path
-  LLM_CODEX_BACKEND     codex backend: litellm or lmstudio (default: lmstudio)
+  LLM_CODEX_BACKEND     codex backend: litellm or lmstudio (default: litellm)
   LITELLM_BASE_URL      LiteLLM proxy endpoint (default: {litellm.base_url})
+  LITELLM_READY_TIMEOUT seconds to wait for LiteLLM readiness (default: 5)
   LLM_CODEX_MODEL       Codex backend model id
                         (default: {lmstudio.default_model})
   LLM_CODEX_CONTEXT     LMStudio context length for 'local-agent codex' (default: {lmstudio.default_context})

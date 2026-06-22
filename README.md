@@ -48,18 +48,19 @@ and stop processes cleanly.
 | Agent | Route | Lifecycle | Status |
 |---|---|---|---|
 | Claude Code | Rapid-MLX `/v1/messages` | Managed | Tested in this project |
-| Codex CLI | LM Studio `/v1/responses` | Managed | Implemented; smoke-checked by launcher |
 | Codex CLI | LiteLLM `/v1/responses` | External | Implemented; requires your proxy/profile |
+| Codex CLI | LM Studio `/v1/responses` | Managed | Explicit fallback |
 | Codex CLI | Rapid-MLX `/v1/responses` | Not yet managed | Supported upstream; not yet validated by this project |
 
 “Tested” means tested by this project with the versions reported by
 `local-agent doctor --json`. Upstream support alone is not treated as
 validation of this runner.
 
-Codex currently defaults to LM Studio because it is the managed Codex route in
-this runner. For an MLX-backed Codex setup, configure LiteLLM with your MLX
-upstream and run `local-agent codex --backend litellm`. Direct Codex-to-Rapid-MLX
-support is the route to validate next.
+Codex defaults to the LiteLLM route so it does not surprise-start LM Studio
+after Rapid-MLX is already loaded. LiteLLM is an external proxy: start it
+yourself or set `LITELLM_BASE_URL`. Use `local-agent codex --backend lmstudio`
+only when you intentionally want the managed LM Studio fallback. Direct
+Codex-to-Rapid-MLX support is the route to validate next.
 
 ## Installation
 
@@ -132,8 +133,8 @@ local-agent models
 Codex route selection:
 
 ```bash
-local-agent codex --backend lmstudio
 local-agent codex --backend litellm
+local-agent codex --backend lmstudio
 ```
 
 ## Configuration
@@ -146,7 +147,7 @@ Common environment variables:
 | `LLM_PORT` | Rapid-MLX server port. |
 | `LLM_DEFAULT_MODEL` | Default model for `local-agent up` and `local-agent claude`. |
 | `RAPID_MLX_LOG` | Rapid-MLX log path. |
-| `LLM_CODEX_BACKEND` | Default Codex backend: `lmstudio` or `litellm`. |
+| `LLM_CODEX_BACKEND` | Default Codex backend: `litellm` or `lmstudio`. |
 | `LLM_CODEX_MODEL` | Model name passed to the Codex backend. |
 | `LLM_CODEX_CONTEXT` | LM Studio context length for managed Codex launches. |
 | `LMSTUDIO_PORT` | LM Studio server port. |
@@ -155,6 +156,7 @@ Common environment variables:
 | `LITELLM_PORT` | LiteLLM port when `LITELLM_BASE_URL` is unset. |
 | `LITELLM_MODEL` | Model label for the LiteLLM route. |
 | `LITELLM_API_KEY` | API key for the LiteLLM route. |
+| `LITELLM_READY_TIMEOUT` | Seconds to wait for LiteLLM readiness. |
 | `OPENAI_API_KEY` | Fallback API key for OpenAI-compatible routes. |
 | `LOCAL_CODING_AGENT_RUNNER_STATE_DIR` | Managed process state directory. |
 | `LOCAL_CODING_AGENT_RUNNER_LOG_DIR` | Managed log directory. |
@@ -177,9 +179,9 @@ Current managed routes:
 ```text
 Claude Code ── /v1/messages ── Rapid-MLX ── MLX model
 
-Codex CLI ──── /v1/responses ── LM Studio ── local model
-
 Codex CLI ──── /v1/responses ── LiteLLM ──── configured upstream
+
+Codex CLI ──── /v1/responses ── LM Studio ── local model
 ```
 
 The runner manages only the components identified as managed in the supported

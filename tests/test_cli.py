@@ -31,7 +31,7 @@ class FakeLMStudioBackend:
     def model_loaded(self, model):
         return False
 
-    def start(self):
+    def start(self, timeout_s=60.0):
         return FakeStart()
 
     def stop(self):
@@ -49,7 +49,7 @@ class FakeLiteLLMBackend:
     def status(self):
         return SimpleNamespace(running=True, healthy=True)
 
-    def start(self):
+    def start(self, timeout_s=60.0):
         return FakeStart()
 
 
@@ -83,6 +83,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("alias lca=local-agent", text)
         self.assertIn("--backend litellm|lmstudio", text)
         self.assertIn("LLM_CODEX_BACKEND", text)
+        self.assertIn("default: litellm", text)
 
     def test_unknown_command_prints_legacy_help(self):
         stdout = io.StringIO()
@@ -93,18 +94,36 @@ class CliTests(unittest.TestCase):
         self.assertIn("unknown subcommand: bogus", stderr.getvalue())
         self.assertIn("local-agent up [alias]", stdout.getvalue())
 
-    def test_codex_defaults_to_lmstudio_backend_explicitly(self):
+    def test_codex_defaults_to_litellm_backend(self):
         FakeLMStudioBackend.used = False
         FakeLiteLLMBackend.used = False
         calls = []
         stdout = io.StringIO()
-        with patch.dict(os.environ, {"LLM_CODEX_BACKEND": "lmstudio"}, clear=False):
+        with patch.dict(os.environ, {"LITELLM_API_KEY": "test-key"}, clear=True):
             with patch("local_coding_agent_runner.cli.command_exists", return_value=True):
                 with patch("local_coding_agent_runner.cli.LMStudioBackend", FakeLMStudioBackend):
                     with patch("local_coding_agent_runner.cli.LiteLLMBackend", FakeLiteLLMBackend):
                         with patch("local_coding_agent_runner.cli.subprocess.call", side_effect=lambda args, env=None: calls.append((args, env)) or 0):
                             with redirect_stdout(stdout):
                                 code = main(["codex", "exec", "hello"])
+        self.assertEqual(code, 0)
+        self.assertFalse(FakeLMStudioBackend.used)
+        self.assertTrue(FakeLiteLLMBackend.used)
+        self.assertEqual(calls[0][0], ["codex", "-p", "litellm", "exec", "hello"])
+        self.assertEqual(calls[0][1]["OPENAI_API_KEY"], "test-key")
+        self.assertIn("LiteLLM endpoint ready", stdout.getvalue())
+
+    def test_codex_can_route_to_lmstudio_backend_explicitly(self):
+        FakeLMStudioBackend.used = False
+        FakeLiteLLMBackend.used = False
+        calls = []
+        stdout = io.StringIO()
+        with patch("local_coding_agent_runner.cli.command_exists", return_value=True):
+            with patch("local_coding_agent_runner.cli.LMStudioBackend", FakeLMStudioBackend):
+                with patch("local_coding_agent_runner.cli.LiteLLMBackend", FakeLiteLLMBackend):
+                    with patch("local_coding_agent_runner.cli.subprocess.call", side_effect=lambda args, env=None: calls.append((args, env)) or 0):
+                        with redirect_stdout(stdout):
+                            code = main(["codex", "--backend", "lmstudio", "exec", "hello"])
         self.assertEqual(code, 0)
         self.assertTrue(FakeLMStudioBackend.used)
         self.assertFalse(FakeLiteLLMBackend.used)
@@ -131,6 +150,25 @@ class CliTests(unittest.TestCase):
         self.assertEqual(calls[0][1]["OPENAI_API_KEY"], "test-key")
         self.assertEqual(calls[0][1]["LITELLM_API_KEY"], "test-key")
         self.assertIn("LiteLLM endpoint ready", stdout.getvalue())
+
+    def test_codex_litellm_missing_proxy_fails_fast_with_setup_hint(self):
+        class MissingLiteLLMBackend(FakeLiteLLMBackend):
+            default_model = "qwen3-coder-30b"
+
+            def status(self):
+                return SimpleNamespace(running=False, healthy=False)
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with patch.dict(os.environ, {}, clear=True):
+            with patch("local_coding_agent_runner.cli.command_exists", side_effect=lambda name: name == "codex"):
+                with patch("local_coding_agent_runner.cli.LiteLLMBackend", MissingLiteLLMBackend):
+                    with redirect_stdout(stdout), redirect_stderr(stderr):
+                        code = main(["codex", "exec", "hello"])
+        self.assertEqual(code, 1)
+        self.assertIn("LiteLLM endpoint is not ready", stderr.getvalue())
+        self.assertIn("uv tool install 'litellm[proxy]'", stderr.getvalue())
+        self.assertIn("--backend lmstudio", stderr.getvalue())
 
     def test_codex_help_has_no_backend_side_effects(self):
         FakeLMStudioBackend.used = False
